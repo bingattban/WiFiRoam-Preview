@@ -1,0 +1,192 @@
+name: Deploy WiFiRoam Preview
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '7,22,37,52 * * * *'
+  push:
+    branches:
+      - main
+    paths:
+      - '.github/workflows/deploy-preview.yml'
+      - 'preview/**'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: wifiroam-preview
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout preview repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Fetch official WiFiRoam
+        uses: actions/checkout@v4
+        with:
+          repository: bingattban/WiFiRoam
+          token: ${{ secrets.WIFIROAM_READ_TOKEN || github.token }}
+          path: source
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+
+      - name: Prepare isolated preview
+        working-directory: source/frontend
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          router = Path('src/router/index.ts')
+          text = router.read_text()
+          assert 'createWebHistory()' in text
+          text = text.replace(
+              'createWebHistory',
+              'createWebHashHistory'
+          )
+          router.write_text(text)
+
+          client = Path('src/api/client.ts')
+          text = client.read_text()
+          client.write_text(
+              "import { previewFetch as fetch } from './preview-fetch';\n"
+              + text
+          )
+
+          Path('src/api/preview-fetch.ts').write_text("""
+          export async function previewFetch(
+            _input: RequestInfo | URL,
+            _init?: RequestInit
+          ): Promise<Response> {
+            return new Response(
+              JSON.stringify({
+                message: 'Preview mode: live API disabled'
+              }),
+              {
+                status: 503,
+                headers: {
+                  'Content-Type': 'application/json'
+                }
+              }
+            );
+          }
+          """)
+
+          html = Path('index.html')
+          text = html.read_text()
+          assert '<head>' in text
+          policy = (
+              "default-src 'self'; "
+              "script-src 'self'; "
+              "style-src 'self' 'unsafe-inline'; "
+              "img-src 'self' data: blob:; "
+              "font-src 'self' data:; "
+              "connect-src 'none'; "
+              "form-action 'none'; "
+              "object-src 'none'; "
+              "base-uri 'none'; "
+              "frame-src 'none';"
+          )
+          text = text.replace(
+              '<head>',
+              '<head><meta http-equiv="Content-Security-Policy" '
+              'content="' + policy + '">'
+          )
+          html.write_text(text)
+          PY
+
+      - name: Install frontend dependencies
+        working-directory: source/frontend
+        run: npm ci
+
+      - name: Build frontend
+        working-directory: source/frontend
+        run: |
+          npm run build -- --base=./
+
+      - name: Prepare preview output
+        run: |
+          mkdir -p site/app
+          cp -r source/frontend/dist/. site/app/
+
+          git -C source rev-parse HEAD > site/source-version.txt
+
+          cat > site/index.html <<'HTML'
+          <!DOCTYPE html>
+          <html lang="ar" dir="rtl">
+          <head>
+            <meta charset="UTF-8">
+            <meta name="viewport"
+                  content="width=device-width, initial-scale=1">
+            <title>WiFiRoam Preview</title>
+            <style>
+              body {
+                font-family: system-ui, sans-serif;
+                background: #f1f5f9;
+                color: #172033;
+                padding: 24px;
+                max-width: 700px;
+                margin: auto;
+              }
+              a {
+                display: block;
+                background: white;
+                padding: 16px;
+                margin: 12px 0;
+                border: 1px solid #cbd5e1;
+                border-radius: 12px;
+                color: #1558b0;
+                text-decoration: none;
+              }
+            </style>
+          </head>
+          <body>
+            <h1>WiFiRoam Preview</h1>
+            <p>نسخة معاينة معزولة عن النظام الحقيقي</p>
+
+            <h2>واجهات النظام</h2>
+            <a href="./app/#/website">الموقع الإلكتروني</a>
+            <a href="./app/#/guest">بوابة الضيوف</a>
+            <a href="./app/#/partner">بوابة الشركاء</a>
+            <a href="./app/#/admin">بوابة الإدارة</a>
+
+            <p>الاتصالات بالخدمات الحقيقية معطلة.</p>
+            <a href="./source-version.txt">إصدار المصدر</a>
+          </body>
+          </html>
+          HTML
+
+      - name: Configure GitHub Pages
+        uses: actions/configure-pages@v5
+
+      - name: Upload website
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: site
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+
+    permissions:
+      pages: write
+      id-token: write
+
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy preview
+        id: deployment
+        uses: actions/deploy-pages@v4
