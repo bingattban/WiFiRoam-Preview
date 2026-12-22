@@ -1,0 +1,47 @@
+name: Analyze WiFiRoam UI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  analyze:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Fetch WiFiRoam source
+        uses: actions/checkout@v4
+        with:
+          repository: bingattban/WiFiRoam
+          token: ${{ secrets.WIFIROAM_READ_TOKEN || github.token }}
+          path: source
+          persist-credentials: false
+
+      - name: Discover UI files
+        run: |
+          echo "=== PACKAGE FILES ==="
+          find source -name package.json
+
+          echo "=== VUE COMPONENTS ==="
+          find source -name "*.vue"
+
+          echo "=== HTML PAGES ==="
+          find source -name "*.html"
+
+          echo "=== VITE CONFIG ==="
+          find source -name "vite.config.*"
+
+          echo "=== ROUTER FILES ==="
+          find source -type f -ipath "*router*"
+
+          echo "=== FRONTEND STRUCTURE ==="
+          if [ -d source/frontend ]; then
+            find source/frontend -maxdepth 3 -type f
+          fi
+
+          echo "=== HOTSPOT STRUCTURE ==="
+          if [ -d source/hotspot ]; then
+            find source/hotspot -maxdepth 3 -type f
+          fi
