@@ -1,0 +1,31 @@
+name: WiFiRoam Source Connection
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  connect-source:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout WiFiRoam source
+        uses: actions/checkout@v4
+        with:
+          repository: bingattban/WiFiRoam
+          token: ${{ secrets.WIFIROAM_READ_TOKEN || github.token }}
+          path: source
+          persist-credentials: false
+
+      - name: Verify connection
+        run: |
+          echo "WiFiRoam connection successful"
+          git -C source rev-parse HEAD
+          ls -la source
+
+      - name: Discover UI folders
+        run: |
+          find source -maxdepth 3 -type d \
+            \( -name frontend -o -name hotspot \)
