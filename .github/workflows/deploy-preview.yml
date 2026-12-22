@@ -47,17 +47,53 @@ jobs:
           python3 - <<'PY'
           from pathlib import Path
 
+          # Enable isolated demo session
+          session = Path('src/stores/sessionStore.ts')
+          text = session.read_text()
+
+          replacements = {
+              'const authToken = ref<string | null>(null);':
+              "const authToken = ref<string | null>('preview-demo-only');",
+
+              'const userRoles = ref<string[]>([]);':
+              """const userRoles = ref<string[]>([
+                'super_admin',
+                'finance_admin',
+                'network_ops',
+                'support_agent',
+                'partner_owner',
+                'partner_operator'
+              ]);""",
+
+              'const activePartnerId = ref<string | null>(null);':
+              "const activePartnerId = ref<string | null>('1');"
+          }
+
+          for old, new in replacements.items():
+              assert old in text, f'Session structure changed: {old}'
+              text = text.replace(old, new, 1)
+
+          session.write_text(text)
+
+          print('Demo session configured')
+
+          # Configure GitHub Pages routing
           router = Path('src/router/index.ts')
           text = router.read_text()
+
           assert 'createWebHistory()' in text
+
           text = text.replace(
               'createWebHistory',
               'createWebHashHistory'
           )
+
           router.write_text(text)
 
+          # Disable real API requests
           client = Path('src/api/client.ts')
           text = client.read_text()
+
           client.write_text(
               "import { previewFetch as fetch } from './preview-fetch';\n"
               + text
@@ -82,9 +118,12 @@ jobs:
           }
           """)
 
+          # Block external connections
           html = Path('index.html')
           text = html.read_text()
+
           assert '<head>' in text
+
           policy = (
               "default-src 'self'; "
               "script-src 'self'; "
@@ -97,12 +136,16 @@ jobs:
               "base-uri 'none'; "
               "frame-src 'none';"
           )
+
           text = text.replace(
               '<head>',
               '<head><meta http-equiv="Content-Security-Policy" '
               'content="' + policy + '">'
           )
+
           html.write_text(text)
+
+          print('Isolated preview prepared successfully')
           PY
 
       - name: Install frontend dependencies
@@ -117,6 +160,7 @@ jobs:
       - name: Prepare preview output
         run: |
           mkdir -p site/app
+
           cp -r source/frontend/dist/. site/app/
 
           git -C source rev-parse HEAD > site/source-version.txt
@@ -128,7 +172,9 @@ jobs:
             <meta charset="UTF-8">
             <meta name="viewport"
                   content="width=device-width, initial-scale=1">
+
             <title>WiFiRoam Preview</title>
+
             <style>
               body {
                 font-family: system-ui, sans-serif;
@@ -138,6 +184,7 @@ jobs:
                 max-width: 700px;
                 margin: auto;
               }
+
               a {
                 display: block;
                 background: white;
@@ -148,20 +195,63 @@ jobs:
                 color: #1558b0;
                 text-decoration: none;
               }
+
+              .notice {
+                background: #e6f5ef;
+                border: 1px solid #b7dfce;
+                color: #166534;
+                padding: 16px;
+                border-radius: 12px;
+                margin: 16px 0;
+              }
             </style>
           </head>
+
           <body>
+
             <h1>WiFiRoam Preview</h1>
+
             <p>نسخة معاينة معزولة عن النظام الحقيقي</p>
 
-            <h2>واجهات النظام</h2>
-            <a href="./app/#/website">الموقع الإلكتروني</a>
-            <a href="./app/#/guest">بوابة الضيوف</a>
-            <a href="./app/#/partner">بوابة الشركاء</a>
-            <a href="./app/#/admin">بوابة الإدارة</a>
+            <div class="notice">
+              وضع المعاينة التجريبية.
+              لا يتم الاتصال بالخدمات الحقيقية.
+            </div>
 
-            <p>الاتصالات بالخدمات الحقيقية معطلة.</p>
-            <a href="./source-version.txt">إصدار المصدر</a>
+            <h2>واجهات النظام</h2>
+
+            <a href="./app/#/website">
+              الموقع الإلكتروني
+            </a>
+
+            <a href="./app/#/guest">
+              بوابة الضيوف
+            </a>
+
+            <a href="./app/#/partner">
+              بوابة الشركاء
+            </a>
+
+            <a href="./app/#/admin">
+              بوابة الإدارة
+            </a>
+
+            <h2>معلومات المعاينة</h2>
+
+            <p>
+              يتم التحقق من تحديثات المستودع الرسمي
+              كل 15 دقيقة تقريباً.
+            </p>
+
+            <p>
+              جميع الجلسات التجريبية محلية،
+              والاتصالات بالخدمات الحقيقية معطلة.
+            </p>
+
+            <a href="./source-version.txt">
+              إصدار المصدر
+            </a>
+
           </body>
           </html>
           HTML
