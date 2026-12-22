@@ -1,0 +1,45 @@
+name: Export WiFiRoam UI
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export-ui:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Fetch WiFiRoam source
+        uses: actions/checkout@v4
+        with:
+          repository: bingattban/WiFiRoam
+          token: ${{ secrets.WIFIROAM_READ_TOKEN || github.token }}
+          path: source
+          persist-credentials: false
+
+      - name: Prepare UI files
+        run: |
+          mkdir -p export/frontend
+          mkdir -p export/hotspot
+
+          cp -r source/frontend/src export/frontend/
+          cp source/frontend/package.json export/frontend/
+          cp source/frontend/package-lock.json export/frontend/
+          cp source/frontend/vite.config.ts export/frontend/
+          cp source/frontend/tsconfig.json export/frontend/
+          cp source/frontend/index.html export/frontend/
+          cp source/frontend/tailwind.config.js export/frontend/
+          cp source/frontend/postcss.config.js export/frontend/
+
+          cp source/hotspot/v1/*.html export/hotspot/
+
+          git -C source rev-parse HEAD > export/SOURCE_COMMIT.txt
+
+      - name: Upload UI files
+        uses: actions/upload-artifact@v4
+        with:
+          name: WiFiRoam-UI-Files
+          path: export/
+          retention-days: 1
